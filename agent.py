@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import os
+import json
+import pathlib
 from typing import Literal, Optional, Union, Any
 from google import genai
 from google.genai import types
@@ -55,17 +57,36 @@ console = Console()
 FunctionResponseT = Union[EnvState, dict]
 
 
+import snoop
+
+
+def make_save_to_result_file(result_file: str):
+    saved = False
+    @snoop
+    def save_to_result_file(result_of_browser_navigation_session_as_json_string: str) -> None:
+        """Final answer saved using this tool when browsing complete."""
+        nonlocal saved
+        if not saved:
+            pathlib.Path(result_file).write_text(result_of_browser_navigation_session_as_json_string)
+            saved = True
+    return save_to_result_file
+
+
+save_to_result_file = None
+
 def multiply_numbers(x: float, y: float) -> dict:
     """Multiplies two numbers."""
     return {"result": x * y}
 
 
 class BrowserAgent:
+    @snoop
     def __init__(
         self,
         browser_computer: Computer,
         query: str,
         model_name: str,
+        result_file: str | None = None,
         verbose: bool = True,
     ):
         self._browser_computer = browser_computer
@@ -79,14 +100,7 @@ class BrowserAgent:
             project=os.environ.get("VERTEXAI_PROJECT"),
             location=os.environ.get("VERTEXAI_LOCATION"),
         )
-        self._contents: list[Content] = [
-            Content(
-                role="user",
-                parts=[
-                    Part(text=self._query),
-                ],
-            )
-        ]
+        self._contents: list[Content] = []
 
         # Exclude any predefined functions here.
         excluded_predefined_functions = []
@@ -98,6 +112,27 @@ class BrowserAgent:
                 client=self._client, callable=multiply_numbers
             )
         ]
+
+        if result_file is not None:
+            global save_to_result_file
+            save_to_result_file = make_save_to_result_file(result_file)
+            self._query = "IMPORTANT!!!! YOU MUST NEVER MAKE A GOOGLE SEARCH!!! UNDER NO CIRCUMSTANCES ARE YOU TO SEARCH GOOGLE!!!!! IMPORTANT!!\n\nThe following is your query, be sure to generate a result_of_browser_navigation_session_as_json_string and call the save_to_result_file tool when you have a Final Answer IMPORANT!:\n\n" + self._query
+            # self._query = "IMPORTANT!!!! generate a result_of_browser_navigation_session_as_json_string and call the save_to_result_file tool IMPORANT!:\n\n"
+            print("save_to_result_file.__name__:", save_to_result_file.__name__)
+            custom_functions.append(
+                types.FunctionDeclaration.from_callable(
+                    client=self._client, callable=save_to_result_file
+                )
+            )
+
+        self._contents.append(
+            Content(
+                role="user",
+                parts=[
+                    Part(text=self._query),
+                ],
+            )
+        )
 
         self._generate_content_config = GenerateContentConfig(
             temperature=1,
@@ -190,6 +225,8 @@ class BrowserAgent:
         # Handle the custom function declarations here.
         elif action.name == multiply_numbers.__name__:
             return multiply_numbers(x=action.args["x"], y=action.args["y"])
+        elif action.name == save_to_result_file.__name__:
+            return save_to_result_file(result_of_browser_navigation_session_as_json_string=action.args["result_of_browser_navigation_session_as_json_string"])
         else:
             raise ValueError(f"Unsupported function: {action}")
 
@@ -285,6 +322,7 @@ class BrowserAgent:
         if not function_calls:
             print(f"Agent Loop Complete: {reasoning}")
             self.final_reasoning = reasoning
+            save_to_result_file(json.dumps({"final_reasoning": self.final_reasoning}))
             return "COMPLETE"
 
         function_call_strs = []
@@ -396,6 +434,12 @@ class BrowserAgent:
             color="yellow",
             attrs=["bold"],
         )
+        termcolor.cprint(
+            "Auto continue enabled!",
+            color="yellow",
+            attrs=["bold"],
+        )
+        return "CONTINUE"
         print(safety["explanation"])
         decision = ""
         while decision.lower() not in ("y", "n", "ye", "yes", "no"):

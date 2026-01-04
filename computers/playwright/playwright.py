@@ -101,6 +101,8 @@ class PlaywrightComputer(Computer):
         print("Creating session...")
         self._playwright = sync_playwright().start()
         self._browser = self._playwright.chromium.launch(
+            # executable_path="/usr/lib64/chromium-browser/chromium-browser",
+            executable_path="/opt/google/chrome/chrome",
             args=[
                 "--disable-extensions",
                 "--disable-file-system",

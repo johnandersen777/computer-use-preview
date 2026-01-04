@@ -18,6 +18,8 @@ from agent import BrowserAgent
 from computers import BrowserbaseComputer, PlaywrightComputer
 
 
+import snoop
+
 PLAYWRIGHT_SCREEN_SIZE = (1440, 900)
 
 
@@ -28,6 +30,13 @@ def main() -> int:
         type=str,
         required=True,
         help="The query for the browser agent to execute.",
+    )
+    parser.add_argument(
+        "--result-file",
+        dest="result_file",
+        type=str,
+        required=False,
+        help="The file to store the agents result of query in.",
     )
 
     parser.add_argument(
@@ -56,6 +65,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    snoop.pp(args.initial_url)
     if args.env == "playwright":
         env = PlaywrightComputer(
             screen_size=PLAYWRIGHT_SCREEN_SIZE,
@@ -75,6 +85,7 @@ def main() -> int:
             browser_computer=browser_computer,
             query=args.query,
             model_name=args.model,
+            result_file=args.result_file,
         )
         agent.agent_loop()
     return 0
